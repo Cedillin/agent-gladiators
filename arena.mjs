@@ -5,10 +5,10 @@
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { openSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { ROSTER } from './fighters.mjs';
+import { HOME_DIR } from './private.mjs';
 const ROOT = path.dirname(fileURLToPath(import.meta.url)), PORT = Number(process.env.ARENA_PORT || 4646), URL_ = `http://localhost:${PORT}`;
 const a = process.argv.slice(2), opt = (k) => { const i = a.indexOf(k); return i < 0 ? undefined : a[i + 1]; }, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fail = (m) => { console.error(m); process.exit(1); };
@@ -18,8 +18,8 @@ if (a.includes('roster')) { for (const f of Object.values(ROSTER)) console.log(`
 if (process.platform !== 'darwin') fail('The arena only runs on macOS for now. See CONTRIBUTING.md if you want to bring it to your system.');
 if (a.includes('stop')) { if (await status()) await post('/api/stop'); console.log('Stopped.'); process.exit(0); }
 if (!(await status())) {
-  const log = openSync(path.join(tmpdir(), `arena-${PORT}.log`), 'a'); spawn(process.execPath, [path.join(ROOT, 'server.mjs')], { detached: true, stdio: ['ignore', log, log] }).unref();
-  let up = null; for (let i = 0; i < 40 && !up; i++) { await sleep(150); up = await status(); } if (!up) fail(`The arena did not start. See ${path.join(tmpdir(), `arena-${PORT}.log`)}`);
+  const log = openSync(path.join(HOME_DIR, `${PORT}.log`), 'a'); spawn(process.execPath, [path.join(ROOT, 'server.mjs')], { detached: true, stdio: ['ignore', log, log] }).unref();
+  let up = null; for (let i = 0; i < 40 && !up; i++) { await sleep(150); up = await status(); } if (!up) fail(`The arena did not start. See ${path.join(HOME_DIR, `${PORT}.log`)}`);
 }
 if (a.includes('open')) { spawn('open', [URL_]); process.exit(0); }
 const spec = opt('--spec') ? JSON.parse(await readFile(opt('--spec'), 'utf8')) : {};

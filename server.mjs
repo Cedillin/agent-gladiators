@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { HOME_DIR } from './private.mjs';
 import { FIGHTERS, ROSTER, CLIS, pick, launch, short } from './fighters.mjs';
 import { clock, sameOutput, genInputs, runJudge, runCheck } from './judge.mjs';
 import { CRITERIA, judgeWorks, shoot } from './jury.mjs';
@@ -17,7 +18,7 @@ const run = promisify(execFile);
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.ARENA_PORT || 4646);
 const FIGHTS = process.env.ARENA_DATA || path.join(ROOT, 'fights');
-const SOCK = path.join(tmpdir(), `arena-${PORT}.sock`);
+const SOCK = path.join(HOME_DIR, `${PORT}.sock`);
 const CHALLENGES = JSON.parse(await readFile(path.join(ROOT, 'challenges/index.json'), 'utf8'));
 await mkdir(FIGHTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,7 +93,7 @@ ${T.kind === 'craft' ? `- The better work wins, not the first to finish. Judges 
 }
 
 const cp = (a, b) => run('cp', process.platform === 'darwin' ? ['-Rc', a, b] : ['-R', a, b]);
-const git = (dir, ...a) => run('git', ['-C', dir, '-c', 'user.name=arena', '-c', 'user.email=arena@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { maxBuffer: 64e6 });
+const git = (dir, ...a) => run('git', ['-C', dir, '-c', 'user.name=arena', '-c', 'user.email=arena@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...a], { maxBuffer: 64e6 });
 const SECRET = /(^|\/)(\.env(\.(?!example|sample|template).*)?|.*\.pem|.*\.p12|.*\.key|id_rsa.*|credentials\.json|\.npmrc|\.netrc)$/;
 
 // Clean copy: only what git knows or does not ignore, without secrets, plus node_modules
@@ -108,6 +109,7 @@ async function copyProject(src, dst) {
   await git(dst, 'add', '-A'); await git(dst, 'commit', '-qm', 'start', '--allow-empty');
 }
 
+const gitOf = (f) => path.join(f.judge, 'start/.git');
 const KIND = {
   function: {
     async prepare(f) {
@@ -138,14 +140,19 @@ const KIND = {
       const second = await runJudge(f.script, start, f.task.timeout); f.base.score = f.task.better === 'higher' ? Math.max(f.base.score, second.score) : Math.min(f.base.score, second.score);
     },
     // Fingerprint of what changed since the start; ignores what git ignores
-    async print(dir) {
-      const { stdout } = await git(dir, '--no-optional-locks', 'status', '--porcelain', '-z', '-uall'); const h = createHash('sha1').update(stdout);
+    // The fighters can write to the .git of their copy, and its config can run commands: always use the arena's own
+    async print(dir, own) {
+      const { stdout } = await git(dir, `--git-dir=${own}`, `--work-tree=${dir}`, '--no-optional-locks', 'status', '--porcelain', '-z', '-uall'); const h = createHash('sha1').update(stdout);
       for (const l of stdout.split('\0')) { const s = await lstat(path.join(dir, l.slice(3))).catch(() => null); if (s) h.update(`${s.mtimeMs}:${s.size}`); }
       return h.digest('hex');
     },
-    async snapshot(f, i, n) { const p = path.join(f.judge, String(n)); await cp(f.dirs[i], p); await rm(path.join(p, '.arena'), { recursive: true, force: true }); return p; },
+    async snapshot(f, i, n) {
+      const p = path.join(f.judge, String(n)); await cp(f.dirs[i], p); await rm(path.join(p, '.arena'), { recursive: true, force: true });
+      await run('find', [p, '-name', 'node_modules', '-prune', '-o', '-name', '.git', '-prune', '-exec', 'rm', '-rf', '{}', '+']);
+      await cp(gitOf(f), path.join(p, '.git')); return p;
+    },
     async measure(f, snap, times) { let b = null; for (let k = 0; k < times; k++) { const r = await runJudge(f.script, snap, f.task.timeout); if (!b || (f.task.better === 'higher' ? r.score > b.score : r.score < b.score)) b = r; } return { score: b.score, note: short(b.note || `score ${+b.score.toPrecision(4)}`, 60) }; },
-    async code(f, snap) { await git(snap, 'add', '-A'); return (await git(snap, 'diff', '--cached', '--binary', 'HEAD')).stdout; }, finals: 3,
+    async code(f, snap) { await git(snap, 'add', '-A'); return (await git(snap, 'diff', '--cached', '--binary', '--no-ext-diff', '--no-textconv', 'HEAD')).stdout; }, finals: 3,
   },
 };
 KIND.craft = {
@@ -168,7 +175,7 @@ const times = (f, r) => (f.task.better === 'higher' ? r.score / f.base.score : f
 async function startSeries(spec) {
   pick(spec.fighters); corners.fill(null); // new windows for every fight: the pair may have changed
   S = { id: new Date().toISOString().replace(/[:.]/g, '-'), t0: Date.now(), events: [], live: true, wins: [0, 0], ...spec };
-  S.tmp = await mkdtemp(path.join(tmpdir(), 'arena-')); S.out = path.join(FIGHTS, S.id);
+  S.tmp = await mkdtemp(path.join(HOME_DIR, 'fight-')); S.out = path.join(FIGHTS, S.id);
   try {
     if (!clients.size && S.open) await run('open', [`http://localhost:${PORT}`]).catch(() => {});
     for (let k = 0; k < 32 && !clients.size; k++) await sleep(250);
@@ -201,7 +208,7 @@ async function fightRound(n) {
   f.dirs = await Promise.all([0, 1].map(() => mkdtemp(path.join(tmpdir(), 'gladiator-'))));
   try { await f.K.prepare(f); } catch (e) { throw new Error(`Could not prepare the round: ${e.message}`); }
   if (S.stopped) return null;
-  f.last = await Promise.all(f.dirs.map((d) => f.K.print(d)));
+  f.last = await Promise.all(f.dirs.map((d) => f.K.print(d, gitOf(f))));
   const result = new Promise((ok) => (f.finish = ok));
   f.startAt = Date.now(); emit({ type: 'start', at: f.startAt, base: f.task.kind === 'craft' ? null : f.task.kind === 'function' ? `${f.base.ms.toFixed(0)} ms` : short(f.base.note || String(f.base.score), 60) });
   if (f.task.kind === 'craft') startTurn(f); else { const prompt = buildPrompt(f);
@@ -226,7 +233,7 @@ async function leave(f, i, code, msg) {
 // Measures once the copy has changed and stayed still for a cycle (projects are edited in several files)
 async function check(f, i, now = false) {
   if (f.over || f.task.kind === 'craft') return;
-  const p = await f.K.print(f.dirs[i]); if (!p || p === f.last[i]) return;
+  const p = await f.K.print(f.dirs[i], gitOf(f)); if (!p || p === f.last[i]) return;
   if (f.task.kind === 'project' && !now && f.seen?.[i] !== p) { (f.seen ||= [])[i] = p; return; }
   f.last[i] = p; const id = (f.count = (f.count || 0) + 1);
   const snap = await f.K.snapshot(f, i, id); emit({ type: 'charge', who: i });
@@ -280,7 +287,7 @@ async function verdict(f) {
   emit({ type: 'judging', n: f.ex }); await sleep(800); await mkdir(S.out, { recursive: true });
   const works = [];
   for (const i of [0, 1]) {
-    const print = await f.K.print(f.dirs[i]), changed = print !== f.last[i]; f.last[i] = print;
+    const print = await f.K.print(f.dirs[i], gitOf(f)), changed = print !== f.last[i]; f.last[i] = print;
     if (!changed && f.works?.[i]) { works[i] = { ...f.works[i], changed }; continue; }
     const dir = await f.K.snapshot(f, i, `work-${f.ex}-${i}`), made = changed || !!f.works?.[i]?.made;
     works[i] = { owner: i, changed, made, dir, patch: await f.K.code(f, dir), shots: made ? await shoot(dir, f.task.page, path.join(S.out, `round-${f.n}-${f.ex}-${FIGHTERS[i].key}`)) : [], pass: true };
@@ -320,7 +327,7 @@ async function verdict(f) {
     if (f.champ?.owner === i && f.champ !== works[i]) await restore(f, i, f.champ.dir);
     await rm(path.join(d, '.arena'), { recursive: true, force: true }); await mkdir(path.join(d, '.arena')); await cp(rival.dir, path.join(d, '.arena/rival')); await rm(path.join(d, '.arena/rival/.git'), { recursive: true, force: true });
     const mine = f.champ?.owner === i ? f.champ : works[i]; for (const [w, n] of [[mine, 'yours'], [rival, 'rival']]) for (const s of w.shots) await copyFile(s, path.join(d, '.arena', `${n}-${s.endsWith('-long.png') ? 'long' : 'screen'}.png`));
-    f.last[i] = await f.K.print(d);
+    f.last[i] = await f.K.print(d, gitOf(f));
   }
   if (!f.over) startTurn(f);
 }

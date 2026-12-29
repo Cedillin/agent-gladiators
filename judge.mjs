@@ -1,25 +1,35 @@
 // Measuring. All the fighters' code runs isolated: no network and no writing outside its own copy.
 import { spawn } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { realpathSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { short } from './fighters.mjs';
 const ROOT = path.dirname(fileURLToPath(import.meta.url)), RUNNER = path.join(ROOT, 'runner.mjs');
 
+// No network or sockets, no talking to other apps, no secrets, and writing only to its copy and a temporary folder of its own
+const q = (p) => JSON.stringify(p), H = homedir();
+const profile = (dirs) => `(version 1)(allow default)
+(deny network*)
+(deny mach-lookup)(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.logger") (global-name "com.apple.logd") (global-name "com.apple.system.notification_center"))
+(deny appleevent-send)(deny lsopen)(deny job-creation)
+(deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/crontab") (literal "/usr/bin/at"))
+(deny file-read* ${['.ssh', '.aws', '.gnupg', '.config/gh', '.config/gcloud', '.kube', '.docker', '.netrc', '.npmrc', '.git-credentials', '.claude/.credentials.json', '.codex/auth.json', 'Library/Keychains', 'Library/Cookies', 'Library/Application Support/Google', 'Library/Application Support/Firefox', 'Library/Messages', 'Library/Mail'].map((p) => `(subpath ${q(path.join(H, p))})`).join(' ')})
+(deny file-write*)(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper")${dirs.map((d) => ` (subpath ${q(d)})`).join('')})`;
+
 export function isolated(argv, { timeout, cwd, writable }) {
   return new Promise((ok, bad) => {
-    const w = writable ? `(allow file-write* (subpath ${JSON.stringify(realpathSync(writable))}) (subpath "/dev") (subpath ${JSON.stringify(realpathSync(tmpdir()))}))` : '';
+    const own = realpathSync(mkdtempSync(path.join(tmpdir(), 'arena-check-'))), clean = () => rmSync(own, { recursive: true, force: true, maxRetries: 3 });
     // Never run it without a sandbox. Other systems need their own version of this line (bubblewrap on Linux, for example)
-    if (process.platform !== 'darwin') return bad(new Error('Running the fighters\' code needs the macOS sandbox'));
-    const cmd = '/usr/bin/sandbox-exec', args = ['-p', `(version 1)(allow default)(deny network-outbound (remote ip))(deny file-write*)${w}`, ...argv];
-    const p = spawn(cmd, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: tmpdir(), CI: '1' } });
+    if (process.platform !== 'darwin') { clean(); return bad(new Error('Running the fighters\' code needs the macOS sandbox')); }
+    const cmd = '/usr/bin/sandbox-exec', args = ['-p', profile(writable ? [realpathSync(writable), own] : [own]), ...argv];
+    const p = spawn(cmd, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: own, CI: '1' } });
     let out = '', err = '', late = false;
     const timer = setTimeout(() => { late = true; try { process.kill(-p.pid, 'SIGKILL'); } catch {} }, timeout);
     p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err = (err + d).slice(-4000)));
-    p.on('error', (e) => { clearTimeout(timer); bad(e); });
-    p.on('close', (code) => { clearTimeout(timer); if (late) return bad(new Error('Too slow')); if (code) return bad(new Error(short(err.split('\n').find((l) => /Error/.test(l)) || err || 'The code does not run'))); ok(out); });
+    p.on('error', (e) => { clearTimeout(timer); clean(); bad(e); });
+    p.on('close', (code) => { clearTimeout(timer); clean(); if (late) return bad(new Error('Too slow')); if (code) return bad(new Error(short(err.split('\n').find((l) => /Error/.test(l)) || err || 'The code does not run'))); ok(out); });
   });
 }
 const node = (...a) => [process.execPath, RUNNER, ...a];
