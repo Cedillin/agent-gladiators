@@ -148,11 +148,12 @@ const KIND = {
     },
     async snapshot(f, i, n) {
       const p = path.join(f.judge, String(n)); await cp(f.dirs[i], p); await rm(path.join(p, '.arena'), { recursive: true, force: true });
-      await run('find', [p, '-name', 'node_modules', '-prune', '-o', '-name', '.git', '-prune', '-exec', 'rm', '-rf', '{}', '+']);
-      await cp(gitOf(f), path.join(p, '.git')); return p;
+      // No repository of theirs survives, whatever its case (.GIT is .git on macOS). The trusted one lives next to the copy, not in it
+      await run('find', [p, '-iname', '.git', '-prune', '-exec', 'rm', '-rf', '{}', '+']);
+      await cp(gitOf(f), `${p}.gitdir`); return p;
     },
     async measure(f, snap, times) { let b = null; for (let k = 0; k < times; k++) { const r = await runJudge(f.script, snap, f.task.timeout); if (!b || (f.task.better === 'higher' ? r.score > b.score : r.score < b.score)) b = r; } return { score: b.score, note: short(b.note || `score ${+b.score.toPrecision(4)}`, 60) }; },
-    async code(f, snap) { await git(snap, 'add', '-A'); return (await git(snap, 'diff', '--cached', '--binary', '--no-ext-diff', '--no-textconv', 'HEAD')).stdout; }, finals: 3,
+    async code(f, snap) { const own = [`--git-dir=${snap}.gitdir`, `--work-tree=${snap}`]; await git(snap, ...own, 'add', '-A'); return (await git(snap, ...own, 'diff', '--cached', '--binary', '--no-ext-diff', '--no-textconv', 'HEAD')).stdout; }, finals: 3,
   },
 };
 KIND.craft = {
@@ -331,7 +332,7 @@ async function verdict(f) {
   }
   if (!f.over) startTurn(f);
 }
-async function restore(f, i, from) { const d = f.dirs[i]; for (const n of await readdir(d)) await rm(path.join(d, n), { recursive: true, force: true }); for (const n of await readdir(from)) await cp(path.join(from, n), path.join(d, n)); }
+async function restore(f, i, from) { const d = f.dirs[i]; for (const n of await readdir(d)) await rm(path.join(d, n), { recursive: true, force: true }); for (const n of await readdir(from)) await cp(path.join(from, n), path.join(d, n)); await cp(gitOf(f), path.join(d, '.git')); }
 
 function feedback(f, i) {
   const v = f.verdict, me = FIGHTERS[i].name, rival = FIGHTERS[1 - i].name, lead = f.champ?.owner, failed = f.works[i].pass ? '' : `\nYour version ${f.works[i].fact} the automatic check. Fix that first.`;
