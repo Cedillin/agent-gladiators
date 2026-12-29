@@ -75,10 +75,6 @@ npm run fight -- --fighters opus,astra --preset museum
 
 **Want yours in the arena?** The smallest pull request is a single JSON file. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Support
-
-If it made you laugh or improved your code, you can [sponsor it on GitHub](https://github.com/sponsors/Cedillin). A star or a new fighter helps too.
-
 ## Licence
 
 Code under [MIT](LICENSE). The artwork has its own terms in [ASSETS.md](ASSETS.md). Not affiliated with Anthropic or OpenAI: model names belong to their owners.
