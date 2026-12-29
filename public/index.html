@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Gladiators</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚔️</text></svg>">
+<link rel="stylesheet" href="/lib/@fontsource/forum/400.css">
+<link rel="stylesheet" href="/lib/@fontsource/alegreya-sans/400.css">
+<link rel="stylesheet" href="/lib/@fontsource/alegreya-sans/700.css">
+<link rel="stylesheet" href="/lib/@fontsource/jetbrains-mono/400.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"/lib/three/build/three.module.js","three/addons/":"/lib/three/examples/jsm/"}}</script>
+</head>
+<body data-screen="setup">
+<canvas id="scene" aria-label="Arena with two gladiators"></canvas>
+
+<section id="setup" class="wall">
+  <h1>Opus vs Astra</h1>
+  <p class="lede" id="idle">Waiting for a challenge. Type <kbd>/arena</kbd> in Claude Code, or <kbd>/arena bo3</kbd> for best of three.</p>
+  <p class="lede">Both get the same task. When they finish, a jury that does not know who made what compares the work. Each point they win is a blow, and the better work wins.</p>
+  <div id="past" hidden><h2>Past fights</h2><ul></ul></div>
+</section>
+
+<div id="hud">
+  <section class="side a"><div class="name"><b>Opus 5.6</b><i>high</i></div><div class="bar"><u></u><s></s></div><div class="x">×1</div><div class="pips"></div></section>
+  <div class="mid"><div id="clock">0:00</div><div id="goalText"></div></div>
+  <section class="side b"><div class="name"><b>Astra 6.3</b><i>high</i></div><div class="bar"><u></u><s></s></div><div class="x">×1</div><div class="pips"></div></section>
+</div>
+<ol id="logA" class="log a" aria-label="Opus's actions"></ol>
+<ol id="logB" class="log b" aria-label="Astra's actions"></ol>
+<div id="bubA" class="bubble a"></div><div id="bubB" class="bubble b"></div>
+<div id="floats"></div>
+<div id="banner" role="status"></div>
+<div id="call" role="status"></div>
+<div id="tools"><button id="sound" type="button">Mute</button><button id="stop" type="button">Stop fight</button></div>
+
+<section id="result" class="wall">
+  <h1 id="rTitle"></h1><p class="lede" id="rText"></p>
+  <table><thead><tr><th></th><th id="thX">Best</th><th>Hits</th><th>Misses</th></tr></thead><tbody id="rBody"></tbody></table>
+  <div class="btns"><button type="button" class="go" id="again">Done</button><button type="button" id="see">View changes</button></div>
+</section>
+<dialog id="codeDlg"><header><div class="seg" id="tabs"></div><button type="button" id="closeDlg">Close</button></header><div id="shots"></div><pre></pre></dialog>
+<script type="module" src="main.js"></script>
+</body></html>

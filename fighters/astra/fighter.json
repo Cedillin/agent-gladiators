@@ -1,0 +1,10 @@
+{
+  "name": "Astra 6.3",
+  "cli": "codex",
+  "model": "gpt-6.3-astra",
+  "effort": "high",
+  "color": "#2fb5b0",
+  "weapon": "trident",
+  "author": "Cedillin",
+  "modelLicense": "See ASSETS.md"
+}

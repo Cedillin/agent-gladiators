@@ -1,0 +1,10 @@
+{
+  "name": "Sonnet 5.6",
+  "cli": "claude",
+  "model": "claude-sonnet-5-6",
+  "effort": "high",
+  "color": "#9a7be0",
+  "weapon": "trident",
+  "body": "opus",
+  "author": "Cedillin"
+}

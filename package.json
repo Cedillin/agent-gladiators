@@ -1,0 +1,21 @@
+{
+  "name": "agent-gladiators",
+  "version": "1.0.0",
+  "description": "Two AI coding agents fight over your task in a 3D arena. A blind jury decides who did it better.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.mjs",
+    "fight": "node arena.mjs",
+    "check": "node scripts/check-fighters.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "@fontsource/forum": "^6.0.0",
+    "@fontsource/jetbrains-mono": "^6.0.1",
+    "three": "^0.188.0"
+  }
+}

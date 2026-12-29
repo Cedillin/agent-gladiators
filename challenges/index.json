@@ -1,0 +1,58 @@
+[
+ {
+  "id": "maze",
+  "title": "The maze",
+  "desc": "Cheapest path through a weighted map"
+ },
+ {
+  "id": "life",
+  "title": "Game of Life",
+  "desc": "Simulate dozens of generations"
+ },
+ {
+  "id": "neighbours",
+  "title": "Close neighbours",
+  "desc": "Count nearby points on a plane"
+ },
+ {
+  "id": "edit-distance",
+  "title": "Edit distance",
+  "desc": "Count the changes between two strings"
+ },
+ {
+  "id": "museum",
+  "title": "Museum page",
+  "prompt": "Design and build the home page of a small gladiator museum in Mérida, Spain: who it is for, what you will see, opening times, prices and how to get there. One index.html file, no external resources. It should make people want to go.",
+  "criteria": [
+   "Makes you want to visit",
+   "Visual design",
+   "Writing",
+   "Easy to find what you need",
+   "Solid on phone and keyboard"
+  ]
+ },
+ {
+  "id": "game",
+  "title": "Tiny game",
+  "prompt": "Make a small browser game that is fun within ten seconds and still interesting after two minutes. One index.html file, no external resources. Keyboard and touch.",
+  "criteria": [
+   "Fun",
+   "Feel and polish",
+   "Works without bugs",
+   "Clear without instructions",
+   "Original idea"
+  ]
+ },
+ {
+  "id": "csv",
+  "title": "CSV library",
+  "prompt": "Write a CSV library in one JavaScript module, csv.mjs, exporting parse(text, options) and stringify(rows, options), plus a short README.md and tests in csv.test.mjs that run with node --test. Decide which options are worth having. It should be something you would happily depend on.",
+  "criteria": [
+   "Correct on hard cases",
+   "API design",
+   "Readable code",
+   "Tests worth having",
+   "README"
+  ]
+ }
+]
