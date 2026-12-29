@@ -109,6 +109,8 @@ async function copyProject(src, dst) {
 }
 
 const folder = async (d) => { if (!(await lstat(d)).isDirectory()) throw new Error('A copy was replaced by something else'); };
+const strip = (dir) => run('find', [dir, '-iname', '.git', '-prune', '-exec', 'rm', '-rf', '{}', '+']);
+async function freshDir() { const d = path.join(await mkdtemp(path.join(HOME_DIR, 'gladiator-')), 'work'); await mkdir(d); return d; }
 const gitOf = (f) => path.join(f.judge, 'start/.git');
 const KIND = {
   function: {
@@ -149,7 +151,7 @@ const KIND = {
     async snapshot(f, i, n) {
       const p = path.join(f.judge, String(n)); await folder(f.dirs[i]); await cp(f.dirs[i], p); await folder(p); await rm(path.join(p, '.arena'), { recursive: true, force: true });
       // No repository of theirs survives, whatever its case (.GIT is .git on macOS). The trusted one lives next to the copy, not in it
-      await run('find', [p, '-iname', '.git', '-prune', '-exec', 'rm', '-rf', '{}', '+']);
+      await strip(p);
       await cp(gitOf(f), `${p}.gitdir`); return p;
     },
     async measure(f, snap, times) { let b = null; for (let k = 0; k < times; k++) { const r = await runJudge(f.script, snap, f.task.timeout); if (!b || (f.task.better === 'higher' ? r.score > b.score : r.score < b.score)) b = r; } return { score: b.score, note: short(b.note || `score ${+b.score.toPrecision(4)}`, 60) }; },
@@ -207,7 +209,7 @@ async function fightRound(n) {
   emit({ type: 'prepare', round: n, bestOf: S.bestOf, wins: [...S.wins], prompt: f.task.prompt, title: f.task.title, goal: S.goal, minutes: S.minutes || (f.task.kind === 'craft' ? null : 5), jury: f.task.kind === 'craft', word: f.task.kind === 'function' ? 'faster' : 'better' });
   const base = path.join(S.tmp, `round-${n}`); f.judge = path.join(base, 'judge'); await mkdir(f.judge, { recursive: true });
   // Each copy hangs from a folder the fighter cannot write to, so it cannot swap the copy itself for a link
-  f.dirs = await Promise.all([0, 1].map(async () => { const d = path.join(await mkdtemp(path.join(HOME_DIR, 'gladiator-')), 'work'); await mkdir(d); return d; }));
+  f.dirs = await Promise.all([0, 1].map(freshDir));
   try { await f.K.prepare(f); } catch (e) { throw new Error(`Could not prepare the round: ${e.message}`); }
   if (S.stopped) return null;
   f.last = await Promise.all(f.dirs.map((d) => f.K.print(d, gitOf(f))));
@@ -325,15 +327,20 @@ async function verdict(f) {
 
   // Prepare the next exchange: the rival's version in plain sight, and the leader starts from its own best version
   for (const i of [0, 1]) {
-    const d = f.dirs[i], rival = f.champ?.owner === 1 - i ? f.champ : works[1 - i];
-    if (f.champ?.owner === i && f.champ !== works[i]) await restore(f, i, f.champ.dir);
-    await rm(path.join(d, '.arena'), { recursive: true, force: true }); await mkdir(path.join(d, '.arena')); await cp(rival.dir, path.join(d, '.arena/rival')); await rm(path.join(d, '.arena/rival/.git'), { recursive: true, force: true });
+    const rival = f.champ?.owner === 1 - i ? f.champ : works[1 - i];
+    const d = await renew(f, i, (f.champ?.owner === i ? f.champ : works[i]).dir);
+    await mkdir(path.join(d, '.arena')); await cp(rival.dir, path.join(d, '.arena/rival')); await strip(path.join(d, '.arena/rival'));
     const mine = f.champ?.owner === i ? f.champ : works[i]; for (const [w, n] of [[mine, 'yours'], [rival, 'rival']]) for (const s of w.shots) await copyFile(s, path.join(d, '.arena', `${n}-${s.endsWith('-long.png') ? 'long' : 'screen'}.png`));
     f.last[i] = await f.K.print(d, gitOf(f));
   }
   if (!f.over) startTurn(f);
 }
-async function restore(f, i, from) { const d = f.dirs[i]; await folder(d); for (const n of await readdir(d)) await rm(path.join(d, n), { recursive: true, force: true }); for (const n of await readdir(from)) await cp(path.join(from, n), path.join(d, n)); await cp(gitOf(f), path.join(d, '.git')); }
+// Every exchange starts in a new folder made from the arena's own snapshot: nothing is written where a fighter, or something it left running, has been
+async function renew(f, i, from) {
+  const d = await freshDir(), old = f.dirs[i]; for (const n of await readdir(from)) await cp(path.join(from, n), path.join(d, n));
+  await strip(d); // the work ran in that snapshot while it was checked, and may have left a repository there
+  await cp(gitOf(f), path.join(d, '.git')); f.dirs[i] = d; await rm(path.dirname(old), { recursive: true, force: true }).catch(() => {}); return d;
+}
 
 function feedback(f, i) {
   const v = f.verdict, me = FIGHTERS[i].name, rival = FIGHTERS[1 - i].name, lead = f.champ?.owner, failed = f.works[i].pass ? '' : `\nYour version ${f.works[i].fact} the automatic check. Fix that first.`;
