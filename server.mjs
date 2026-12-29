@@ -338,7 +338,8 @@ async function verdict(f) {
 // Every exchange starts in a new folder made from the arena's own snapshot: nothing is written where a fighter, or something it left running, has been
 async function renew(f, i, from) {
   const d = await freshDir(), old = f.dirs[i]; for (const n of await readdir(from)) await cp(path.join(from, n), path.join(d, n));
-  await strip(d); // the work ran in that snapshot while it was checked, and may have left a repository there
+  // The work ran in that snapshot while it was checked, and may have left a repository or an .arena of its own there
+  await strip(d); await rm(path.join(d, '.arena'), { recursive: true, force: true });
   await cp(gitOf(f), path.join(d, '.git')); f.dirs[i] = d; await rm(path.dirname(old), { recursive: true, force: true }).catch(() => {}); return d;
 }
 
