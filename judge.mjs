@@ -1,6 +1,6 @@
 // Measuring. All the fighters' code runs isolated: no network and no writing outside its own copy.
 import { spawn } from 'node:child_process';
-import { realpathSync, mkdtempSync, rmSync } from 'node:fs';
+import { realpathSync, mkdtempSync, rmSync, lstatSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,11 +16,13 @@ const profile = (dirs) => `(version 1)(allow default)
 (deny appleevent-send)(deny lsopen)(deny job-creation)
 (deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/crontab") (literal "/usr/bin/at"))
 (deny file-read* ${['.ssh', '.aws', '.gnupg', '.config/gh', '.config/gcloud', '.kube', '.docker', '.netrc', '.npmrc', '.git-credentials', '.claude/.credentials.json', '.codex/auth.json', 'Library/Keychains', 'Library/Cookies', 'Library/Application Support/Google', 'Library/Application Support/Firefox', 'Library/Messages', 'Library/Mail'].map((p) => `(subpath ${q(path.join(H, p))})`).join(' ')})
-(deny file-write*)(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper")${dirs.map((d) => ` (subpath ${q(d)})`).join('')})`;
+(deny file-write*)(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper")${dirs.map((d) => ` (subpath ${q(d)})`).join('')})
+${dirs.map((d) => `(deny file-write* (literal ${q(d)}))`).join('')}`; // not the folder itself: it cannot be moved or swapped for a link
 
 export function isolated(argv, { timeout, cwd, writable }) {
   return new Promise((ok, bad) => {
-    const own = realpathSync(mkdtempSync(path.join(tmpdir(), 'arena-check-'))), clean = () => rmSync(own, { recursive: true, force: true, maxRetries: 3 });
+    const own = realpathSync(mkdtempSync(path.join(tmpdir(), 'arena-check-'))), clean = () => { try { rmSync(own, { recursive: true, force: true, maxRetries: 3 }); } catch {} }; // what it left may resist: never crash for it
+    if (writable && !lstatSync(writable).isDirectory()) { clean(); return bad(new Error('The copy was replaced by something else')); }
     // Never run it without a sandbox. Other systems need their own version of this line (bubblewrap on Linux, for example)
     if (process.platform !== 'darwin') { clean(); return bad(new Error('Running the fighters\' code needs the macOS sandbox')); }
     const cmd = '/usr/bin/sandbox-exec', args = ['-p', profile(writable ? [realpathSync(writable), own] : [own]), ...argv];

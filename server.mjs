@@ -6,7 +6,6 @@ import { createInterface } from 'node:readline';
 import { readFile, writeFile, mkdir, mkdtemp, readdir, copyFile, chmod, lstat, rm } from 'node:fs/promises';
 import { existsSync, rmSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { HOME_DIR } from './private.mjs';
@@ -109,6 +108,7 @@ async function copyProject(src, dst) {
   await git(dst, 'add', '-A'); await git(dst, 'commit', '-qm', 'start', '--allow-empty');
 }
 
+const folder = async (d) => { if (!(await lstat(d)).isDirectory()) throw new Error('A copy was replaced by something else'); };
 const gitOf = (f) => path.join(f.judge, 'start/.git');
 const KIND = {
   function: {
@@ -147,7 +147,7 @@ const KIND = {
       return h.digest('hex');
     },
     async snapshot(f, i, n) {
-      const p = path.join(f.judge, String(n)); await cp(f.dirs[i], p); await rm(path.join(p, '.arena'), { recursive: true, force: true });
+      const p = path.join(f.judge, String(n)); await folder(f.dirs[i]); await cp(f.dirs[i], p); await folder(p); await rm(path.join(p, '.arena'), { recursive: true, force: true });
       // No repository of theirs survives, whatever its case (.GIT is .git on macOS). The trusted one lives next to the copy, not in it
       await run('find', [p, '-iname', '.git', '-prune', '-exec', 'rm', '-rf', '{}', '+']);
       await cp(gitOf(f), `${p}.gitdir`); return p;
@@ -206,7 +206,8 @@ async function fightRound(n) {
   f.K = KIND[f.task.kind];
   emit({ type: 'prepare', round: n, bestOf: S.bestOf, wins: [...S.wins], prompt: f.task.prompt, title: f.task.title, goal: S.goal, minutes: S.minutes || (f.task.kind === 'craft' ? null : 5), jury: f.task.kind === 'craft', word: f.task.kind === 'function' ? 'faster' : 'better' });
   const base = path.join(S.tmp, `round-${n}`); f.judge = path.join(base, 'judge'); await mkdir(f.judge, { recursive: true });
-  f.dirs = await Promise.all([0, 1].map(() => mkdtemp(path.join(tmpdir(), 'gladiator-'))));
+  // Each copy hangs from a folder the fighter cannot write to, so it cannot swap the copy itself for a link
+  f.dirs = await Promise.all([0, 1].map(async () => { const d = path.join(await mkdtemp(path.join(HOME_DIR, 'gladiator-')), 'work'); await mkdir(d); return d; }));
   try { await f.K.prepare(f); } catch (e) { throw new Error(`Could not prepare the round: ${e.message}`); }
   if (S.stopped) return null;
   f.last = await Promise.all(f.dirs.map((d) => f.K.print(d, gitOf(f))));
@@ -217,7 +218,7 @@ async function fightRound(n) {
   if (f.task.kind !== 'craft') (async () => { while (!f.over && !f.settling) { await Promise.all([check(f, 0), check(f, 1)]).catch(() => {}); await sleep(f.task.kind === 'project' ? 900 : 350); } })();
   const limit = S.minutes || (f.task.kind === 'craft' ? 0 : 5); if (limit) f.timer = setTimeout(() => { f.late = true; settle(f, 'time'); }, limit * 60000);
   const r = await result;
-  for (const d of f.dirs) rm(d, { recursive: true, force: true }).catch(() => {});
+  for (const d of f.dirs) rm(path.dirname(d), { recursive: true, force: true }).catch(() => {});
   return r;
 }
 
@@ -332,7 +333,7 @@ async function verdict(f) {
   }
   if (!f.over) startTurn(f);
 }
-async function restore(f, i, from) { const d = f.dirs[i]; for (const n of await readdir(d)) await rm(path.join(d, n), { recursive: true, force: true }); for (const n of await readdir(from)) await cp(path.join(from, n), path.join(d, n)); await cp(gitOf(f), path.join(d, '.git')); }
+async function restore(f, i, from) { const d = f.dirs[i]; await folder(d); for (const n of await readdir(d)) await rm(path.join(d, n), { recursive: true, force: true }); for (const n of await readdir(from)) await cp(path.join(from, n), path.join(d, n)); await cp(gitOf(f), path.join(d, '.git')); }
 
 function feedback(f, i) {
   const v = f.verdict, me = FIGHTERS[i].name, rival = FIGHTERS[1 - i].name, lead = f.champ?.owner, failed = f.works[i].pass ? '' : `\nYour version ${f.works[i].fact} the automatic check. Fix that first.`;
